@@ -83,6 +83,20 @@ export default function App() {
         body: JSON.stringify({ messages: nextMessages, host_path: currentPath || null }),
       });
       setMessages([...nextMessages, { role: "assistant", content: data.reply || "The model returned an empty response." }]);
+      // Refresh the mounted-folder listing after Craddle runs Bash so files it creates
+      // become visible immediately in the Files browser.
+      if ((data.tool_steps || 0) > 0) {
+        try {
+          const listing = await request("/api/host/list", {
+            method: "POST",
+            body: JSON.stringify({ path: currentPath || "/host" }),
+          });
+          setCurrentPath(listing.path);
+          setEntries(listing.entries || []);
+        } catch {
+          // Keep the chat response; the Files page can be refreshed manually.
+        }
+      }
     } catch (error) {
       setMessages([...nextMessages, { role: "assistant", content: error.message }]);
     } finally {
@@ -142,7 +156,7 @@ export default function App() {
           </div>
           <div className="mb-3 px-3 text-[9px] font-bold tracking-[.2em] text-slate-600 max-lg:hidden">WORKSPACE</div>
           <nav className="flex w-full flex-col gap-1">
-            {nav.map(({ name, icon: Icon }) => <button key={name} onClick={() => setPage(name)} title={name} className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition max-lg:justify-center max-lg:px-0 ${page === name ? "bg-cyan-300/[0.12] font-semibold text-cyan-200 ring-1 ring-cyan-300/10" : "text-slate-500 hover:bg-white/[0.04] hover:text-slate-200"}`}><Icon size={18}/><span className="max-lg:hidden">{name}</span>{page === name && <span className="ml-auto size-1.5 rounded-full bg-cyan-300 max-lg:hidden"/>}</button>)}
+            {nav.map(({ name, icon: Icon }) => <button key={name} onClick={() => { setPage(name); if (name === "Files" && token) loadRoots(); }} title={name} className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition max-lg:justify-center max-lg:px-0 ${page === name ? "bg-cyan-300/[0.12] font-semibold text-cyan-200 ring-1 ring-cyan-300/10" : "text-slate-500 hover:bg-white/[0.04] hover:text-slate-200"}`}><Icon size={18}/><span className="max-lg:hidden">{name}</span>{page === name && <span className="ml-auto size-1.5 rounded-full bg-cyan-300 max-lg:hidden"/>}</button>)}
           </nav>
           <div className="mt-auto w-full rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3 max-lg:hidden">
             <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-300"><ShieldCheck size={14} className="text-emerald-400"/> Private by design</div>
