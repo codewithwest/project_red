@@ -39,6 +39,7 @@ export default function App() {
   const [selectedPath, setSelectedPath] = useState("");
   const [fileContent, setFileContent] = useState("");
   const [notice, setNotice] = useState("");
+  const [apiTest, setApiTest] = useState({ status: "idle", detail: "" });
 
   const headers = { "Content-Type": "application/json", "X-Nexus-Token": token };
   async function request(path, options = {}) {
@@ -47,6 +48,28 @@ export default function App() {
     if (!response.ok) throw new Error(data.detail || data.error || `Request failed (${response.status})`);
     return data;
   }
+  async function testApi() {
+    if (!token || busy) return;
+    setBusy(true);
+    setApiTest({ status: "testing", detail: "Checking API and local model…" });
+    try {
+      const health = await request("/health");
+      if (!health.ok) throw new Error("API health check failed.");
+      const result = await request("/api/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          messages: [{ role: "user", content: "Reply with: Craddle API test successful." }],
+        }),
+      });
+      if (!result.reply?.trim()) throw new Error("API responded, but the model returned an empty reply.");
+      setApiTest({ status: "success", detail: `Connected · Model replied: ${result.reply.trim()}` });
+    } catch (error) {
+      setApiTest({ status: "error", detail: error.message || "API test failed." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function chat() {
     const text = message.trim();
     if (!text || !token || busy) return;
@@ -144,9 +167,11 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex size-9 items-center justify-center rounded-xl bg-white/[0.05] text-slate-400"><LockKeyhole size={16}/></div>
                 <div className="min-w-[150px] flex-1"><div className="text-xs font-semibold text-slate-200">API connection</div><div className="mt-1 text-[11px] text-slate-500">Token stays in this browser session.</div></div>
-                <input className={`${field} max-w-sm py-2.5`} type="password" value={token} onChange={e => setToken(e.target.value)} placeholder="Paste NEXUS_API_TOKEN"/>
+                <input className={`${field} max-w-sm py-2.5`} type="password" value={token} onChange={e => { setToken(e.target.value); setApiTest({ status: "idle", detail: "" }); }} placeholder="Paste NEXUS_API_TOKEN"/>
+                <button className={secondary} onClick={testApi} disabled={!token || busy}>{apiTest.status === "testing" ? <RefreshCw size={14} className="animate-spin"/> : <Activity size={14}/>} Test API</button>
                 <span className={`rounded-lg px-2.5 py-2 text-[10px] font-semibold ${token ? "bg-emerald-400/10 text-emerald-300" : "bg-amber-400/10 text-amber-300"}`}>{token ? "TOKEN ENTERED" : "NOT CONNECTED"}</span>
               </div>
+              {apiTest.detail && <div className={`mt-3 rounded-xl border px-4 py-3 text-xs leading-5 ${apiTest.status === "success" ? "border-emerald-400/20 bg-emerald-400/[0.05] text-emerald-300" : apiTest.status === "error" ? "border-rose-400/20 bg-rose-400/[0.05] text-rose-300" : "border-white/[0.07] bg-white/[0.03] text-slate-400"}`}>{apiTest.detail}</div>}
             </div>
 
             {page === "Overview" && <>
