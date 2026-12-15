@@ -106,6 +106,11 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                 "Use Bash iteratively: inspect, execute, read results, and continue until the task is complete. "
                 "The persistent workspace is /workspace and the user's shared folder is mounted at /host. "
                 "The tool runs inside a constrained container, not on the host OS outside the mount. "
+                "Every user turn must begin by invoking Bash. If the request needs no computer access, use the harmless command `:` and then answer normally. "
+                "For file operations, inspect or perform the requested action, then verify the final state with a separate Bash command (for example, `test -f /host/name && ...` or `ls -la /host`). "
+                "Treat Bash output as the only source of truth: never invent filenames, timestamps, sizes, file contents, or success messages. "
+                "When listing a directory, report only the actual entries returned by Bash; do not list `.` or `..` unless explicitly requested. "
+                "If a command has a non-zero exit code, timed out, or returned an error, say so accurately and do not claim success. "
                 "Do not claim a command succeeded unless its tool result confirms success. "
                 "If /host is unavailable or a command fails, report the actual error and offer a safe next step; do not invent a limitation."
             ),
@@ -145,7 +150,7 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                     json={
                         "messages": messages,
                         "tools": tools,
-                        "tool_choice": "auto",
+                        "tool_choice": "required" if step == 0 else "auto",
                         "max_tokens": 384,
                         "temperature": 0.2,
                         "top_p": 0.9,
