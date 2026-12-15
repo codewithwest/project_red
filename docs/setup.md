@@ -1,14 +1,40 @@
 # Nexus OS setup (Linux, 8 GB RAM, CPU-only)
 
 1. Install Docker Engine and the Compose plugin using your distribution's official instructions.
-2. Create the bind-mount directory with `mkdir -p runtime/host-socket models`. Copy .env.example to .env and set NEXUS_API_TOKEN to a random value (openssl rand -hex 32).
-3. Run docker compose up --build -d.
+2. Create the bind-mount directory with `mkdir -p runtime/host-socket models`. Copy `.env.example` to `.env` and set `NEXUS_API_TOKEN` to a random value (for example, `openssl rand -hex 32`).
+3. Run `docker compose up --build -d`.
 4. Open http://localhost:5173 and paste the token.
-5. Run whoami && pwd && python3 --version && node --version in the terminal panel.
+5. Run `whoami && pwd && python3 --version && node --version` in the terminal panel.
 
-Optional local inference: put a trusted, chat-template-compatible Qwen3-0.6B Instruct GGUF Q4_K_M file at models/model.gguf, then run docker compose --profile ai up -d. The llama.cpp endpoint is loopback-only on port 8081.
+## Optional local inference: Qwen3.5-0.8B
 
-Do not mount /var/run/docker.sock into the agent. Do not expose the API or model ports to the LAN or public internet. The first milestone deliberately does not enable host command execution or autonomous model tool calling.
+Craddle uses llama.cpp with a local GGUF model. For a small CPU-only setup, start with the official **Qwen3.5-0.8B Q4_0** quantization (about 563 MB). Download it to the exact host path that Docker mounts:
+
+```bash
+mkdir -p models
+curl -fL --retry 3 \
+  "https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_0.gguf" \
+  -o models/model.gguf
+ls -lh models/model.gguf
+```
+
+Pull the current llama.cpp server image (Qwen3.5 uses the `qwen35` architecture, so use a recent image), then start the AI profile:
+
+```bash
+docker compose --profile ai pull llm
+docker compose --profile ai up -d llm
+docker compose logs -f llm
+```
+
+The model server is available on loopback at `http://localhost:8081`. Check it with:
+
+```bash
+curl http://localhost:8081/health
+```
+
+The Compose profile is named `ai` (not `llm`). Keep the model file at `models/model.gguf`; the container reads it as `/models/model.gguf`.
+
+Do not mount `/var/run/docker.sock` into the agent. Do not expose the API or model ports to the LAN or public internet. The first milestone deliberately does not enable host command execution or autonomous model tool calling.
 
 ## Controlled host file access
 
