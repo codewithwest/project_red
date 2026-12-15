@@ -5,11 +5,8 @@ services:
       SANDBOX_URL: http://sandbox:8090
       MODEL_URL: http://llm:8080
       NEXUS_API_TOKEN: ${NEXUS_API_TOKEN:?Set NEXUS_API_TOKEN in .env}
-      NEXUS_HOST_SOCKET: /run/nexus-host/host.sock
     ports:
       - "127.0.0.1:8000:8000"
-    volumes:
-      - ./runtime/host-socket:/run/nexus-host
     depends_on:
       - sandbox
     mem_limit: 512m
@@ -34,6 +31,7 @@ services:
       - "8090"
     volumes:
       - nexus_workspace:/workspace
+      - ${HOST_FILES_DIR:-.}:/host:rw
     mem_limit: 1200m
     cpus: 1.5
     pids_limit: 128
