@@ -169,6 +169,20 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                 tool_calls = assistant_message.get("tool_calls") or []
 
                 if not tool_calls:
+                    # Small local models sometimes answer in prose even when tool_choice is
+                    # required. Never present instructions as if the requested action ran:
+                    # give the model one explicit retry to make the required Bash call.
+                    if step == 0:
+                        messages.append(assistant_message)
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "You have not executed the task yet. Do not explain or provide "
+                                "commands for me to run. Invoke the Bash tool now to complete "
+                                "the user's latest request."
+                            ),
+                        })
+                        continue
                     reply = assistant_message.get("content") or ""
                     if isinstance(reply, list):
                         reply = "".join(
@@ -177,7 +191,12 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                     reply = str(reply).strip()
                     if not reply:
                         raise HTTPException(status_code=502, detail="The local model returned an empty reply")
-                    return {"reply": reply, "model": "local", "tool_steps": step}
+                    return {
+                        "reply": "I couldn't execute the request because the local model did not invoke Bash. " + reply,
+                        "model": "local",
+                        "tool_steps": step,
+                        "execution_error": "bash_not_called",
+                    }
 
                 # Keep the model's tool-call message intact so the chat template can
                 # associate each result with the correct call ID on the next turn.
