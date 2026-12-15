@@ -4,6 +4,6 @@ WORKDIR /workspace
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 COPY app.py /opt/nexus/app.py
-RUN chown -R nexus:nexus /workspace /opt/nexus
+RUN chown -R nexus:nexus /workspace /opt/nexus && chmod 0777 /workspace
 USER 10001:10001
 CMD ["uvicorn","app:app","--app-dir","/opt/nexus","--host","0.0.0.0","--port","8090"]
