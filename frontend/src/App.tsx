@@ -10,6 +10,36 @@ import {
   Terminal,
 } from "lucide-react";
 
+const tabs = ["Agent", "Terminal", "Host files", "Security"];
+
+const buttonStyle =
+  "inline-flex items-center justify-center gap-2 rounded-lg bg-craddle-accent px-3 py-2.5 text-sm font-medium text-white transition hover:brightness-110 disabled:cursor-wait disabled:opacity-50";
+
+const inputStyle =
+  "min-w-0 w-full rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-3 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-400 focus:ring-2 focus:ring-blue-400/20";
+
+const panelStyle =
+  "my-4 rounded-xl border border-craddle-border bg-craddle-panel p-5 shadow-lg shadow-black/10";
+
+function PanelTitle({ icon: Icon, children }) {
+  return (
+    <h2 className="mb-4 flex items-center gap-2 text-base font-semibold text-slate-100">
+      <Icon size={18} className="text-blue-300" />
+      {children}
+    </h2>
+  );
+}
+
+function Output({ children, terminal = false }) {
+  return (
+    <pre
+      className={`my-3 min-h-16 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-950 p-4 text-sm leading-6 text-emerald-100/90 ${terminal ? "font-mono" : ""}`}
+    >
+      {children}
+    </pre>
+  );
+}
+
 export default function App() {
   const [token, setToken] = useState("");
   const [tab, setTab] = useState("Agent");
@@ -108,11 +138,9 @@ export default function App() {
 
   async function writeHost() {
     if (!hostPath.trim()) return;
-
-    const confirmed = window.confirm(
-      `Write changes to this host file?\n${hostPath}`,
-    );
-    if (!confirmed) return;
+    if (!window.confirm(`Write changes to this host file?\n${hostPath}`)) {
+      return;
+    }
 
     setBusy(true);
     try {
@@ -131,42 +159,57 @@ export default function App() {
   }
 
   return (
-    <div className="layout">
-      <aside>
-        <div className="brand">
-          <b>CRADDLE</b>
-          <small>LOCAL INTELLIGENCE</small>
+    <div className="flex min-h-screen bg-craddle-bg text-slate-100">
+      <aside className="flex w-56 shrink-0 flex-col gap-2 border-r border-slate-800 bg-craddle-sidebar p-4 max-sm:w-36">
+        <div className="mb-7 px-2 py-2">
+          <b className="text-lg tracking-[0.2em] text-white">CRADDLE</b>
+          <p className="mt-1 text-[10px] tracking-widest text-slate-500">
+            LOCAL INTELLIGENCE
+          </p>
         </div>
 
-        {["Agent", "Terminal", "Host files", "Security"].map((item) => (
+        {tabs.map((item) => (
           <button
             key={item}
-            className={tab === item ? "active" : ""}
+            className={`rounded-lg px-3 py-2.5 text-left text-sm transition ${
+              tab === item
+                ? "bg-blue-500/20 text-blue-200"
+                : "text-slate-400 hover:bg-slate-800 hover:text-white"
+            }`}
             onClick={() => setTab(item)}
           >
             {item}
           </button>
         ))}
 
-        <small className="foot">DOCKER SANDBOX · LOCAL</small>
+        <p className="mt-auto px-2 pt-8 text-[10px] tracking-wider text-slate-600">
+          DOCKER SANDBOX · LOCAL
+        </p>
       </aside>
 
-      <main>
-        <header>
+      <main className="min-w-0 flex-1">
+        <header className="flex h-16 items-center justify-between border-b border-slate-800 px-8 text-sm text-slate-400 max-sm:px-4">
           <span>{tab}</span>
-          <span>● Local workspace</span>
+          <span className="text-emerald-400">● Local workspace</span>
         </header>
 
-        <section>
-          <p className="eyebrow">YOUR LOCAL AI WORKSPACE</p>
-          <h1>{tab === "Agent" ? "What are we building today?" : tab}</h1>
-          <p className="muted">
+        <section className="mx-auto max-w-4xl px-7 py-12 max-sm:px-4 max-sm:py-7">
+          <p className="text-[10px] font-bold tracking-[0.22em] text-blue-300">
+            YOUR LOCAL AI WORKSPACE
+          </p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight max-sm:text-2xl">
+            {tab === "Agent" ? "What are we building today?" : tab}
+          </h1>
+          <p className="mt-2 text-sm text-craddle-muted">
             Small local model. Isolated execution. Visible actions.
           </p>
 
-          <div className="panel">
-            <label>API TOKEN</label>
+          <div className={panelStyle}>
+            <label className="mb-2 block text-[10px] font-semibold tracking-wider text-slate-400">
+              API TOKEN
+            </label>
             <input
+              className={inputStyle}
               type="password"
               value={token}
               onChange={(event) => setToken(event.target.value)}
@@ -175,90 +218,97 @@ export default function App() {
           </div>
 
           {tab === "Agent" && (
-            <div className="panel">
-              <h3>
-                <Bot /> Agent conversation
-              </h3>
-              <pre>{reply}</pre>
-              <div className="row">
+            <div className={panelStyle}>
+              <PanelTitle icon={Bot}>Agent conversation</PanelTitle>
+              <Output>{reply}</Output>
+              <div className="flex gap-2">
                 <input
+                  className={inputStyle}
                   value={msg}
                   onChange={(event) => setMsg(event.target.value)}
                   onKeyDown={(event) => event.key === "Enter" && chat()}
                   placeholder="Ask Craddle..."
                 />
-                <button onClick={chat} disabled={busy}>
-                  <Send />
+                <button className={buttonStyle} onClick={chat} disabled={busy}>
+                  <Send size={17} />
                 </button>
               </div>
-              <small>
+              <p className="mt-3 text-xs text-slate-500">
                 Chat is advisory in this milestone; commands are not
                 autonomously executed.
-              </small>
+              </p>
             </div>
           )}
 
           {(tab === "Agent" || tab === "Terminal") && (
-            <div className="panel">
-              <h3>
-                <Terminal /> Docker sandbox terminal
-              </h3>
-              <pre className="terminal">{out}</pre>
-              <div className="row">
+            <div className={panelStyle}>
+              <PanelTitle icon={Terminal}>Docker sandbox terminal</PanelTitle>
+              <Output terminal>{out}</Output>
+              <div className="flex gap-2">
                 <input
+                  className={inputStyle}
                   value={cmd}
                   onChange={(event) => setCmd(event.target.value)}
                   onKeyDown={(event) => event.key === "Enter" && run()}
                   placeholder="Bash command..."
                 />
-                <button onClick={run} disabled={busy}>
-                  <Play />
+                <button className={buttonStyle} onClick={run} disabled={busy}>
+                  <Play size={17} />
                 </button>
               </div>
-              <small>
+              <p className="mt-3 text-xs text-slate-500">
                 Commands execute as an unprivileged user inside /workspace.
-              </small>
+              </p>
             </div>
           )}
 
           {tab === "Host files" && (
-            <div className="panel">
-              <h3>
-                <Folder /> Controlled host files
-              </h3>
-              <p>
+            <div className={panelStyle}>
+              <PanelTitle icon={Folder}>Controlled host files</PanelTitle>
+              <p className="mb-4 text-sm leading-6 text-slate-400">
                 Only directories configured in the native companion are
                 accessible. Reads and writes require explicit UI actions.
               </p>
-              <button onClick={hostRoots}>Show allowed directories</button>
-              <pre>{roots || "Host companion status not checked."}</pre>
-              <div className="row">
+              <button className={buttonStyle} onClick={hostRoots}>
+                Show allowed directories
+              </button>
+              <Output>{roots || "Host companion status not checked."}</Output>
+              <div className="flex gap-2">
                 <input
+                  className={inputStyle}
                   value={hostPath}
                   onChange={(event) => setHostPath(event.target.value)}
                   placeholder="/home/you/NexusShared/example.txt"
                 />
-                <button onClick={readHost} disabled={busy}>
-                  <FileText />
+                <button
+                  className={buttonStyle}
+                  onClick={readHost}
+                  disabled={busy}
+                >
+                  <FileText size={17} />
                 </button>
               </div>
               <textarea
+                className={`${inputStyle} mt-3 min-h-44 resize-y font-mono leading-6`}
                 value={hostText}
                 onChange={(event) => setHostText(event.target.value)}
                 placeholder="File contents (max 200 KB)"
               />
-              <button onClick={writeHost} disabled={busy}>
-                <Save /> Write host file
+              <button
+                className={buttonStyle}
+                onClick={writeHost}
+                disabled={busy}
+              >
+                <Save size={17} />
+                Write host file
               </button>
             </div>
           )}
 
           {tab === "Security" && (
-            <div className="panel">
-              <h3>
-                <Shield /> Security boundaries
-              </h3>
-              <p>
+            <div className={panelStyle}>
+              <PanelTitle icon={Shield}>Security boundaries</PanelTitle>
+              <p className="text-sm leading-7 text-slate-400">
                 Sandbox has no Docker socket, runs non-root, drops Linux
                 capabilities and has CPU/RAM/PID limits. Host bridge only
                 permits file operations inside configured directories; it has
