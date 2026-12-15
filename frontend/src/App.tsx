@@ -70,7 +70,7 @@ export default function App() {
     if (!command.trim() || !token || busy) return;
     setBusy(true); setTerminal(`$ ${command}\nRunning…`);
     try {
-      const data = await request("/api/command", { method: "POST", body: JSON.stringify({ command, cwd: "/workspace", timeout: 30 }) });
+      const data = await request("/api/command", { method: "POST", body: JSON.stringify({ command, cwd: command.includes("/host") ? "/host" : "/workspace", timeout: 30 }) });
       setTerminal(`$ ${command}\n${data.stdout || ""}${data.stderr ? `\n[stderr]\n${data.stderr}` : ""}\n[exit ${data.exit_code}]`);
     } catch (error) { setTerminal(error.message); } finally { setBusy(false); }
   }
@@ -102,9 +102,9 @@ export default function App() {
 
   const titles = {
     Overview: ["Good to see you.", "Your private AI workspace, running on your machine."],
-    Agent: ["Talk to Craddle.", "A local assistant for thinking, planning and getting work done."],
-    Terminal: ["Your command space.", "Run commands in an isolated Linux workspace."],
-    Files: ["Your files, on your terms.", "Browse only the host directories you explicitly allow."],
+    Agent: ["Talk to Craddle.", "A local assistant that can inspect mounted files and run sandbox commands."],
+    Terminal: ["Your command space.", "Run Bash in the container, with your selected host folder mounted at /host."],
+    Files: ["Your files, on your terms.", "Browse the host folder mounted into the container at /host."],
     Security: ["Control stays with you.", "A clear boundary between your PC and the sandbox."],
   };
 
@@ -151,11 +151,11 @@ export default function App() {
 
             {page === "Overview" && <>
               <div className="grid gap-4 md:grid-cols-3">
-                {[{icon:Bot,label:"Local assistant",value:"Qwen3.5",sub:"Runs on your machine"},{icon:Terminal,label:"Execution",value:"Sandboxed",sub:"Bash · Python · Node"},{icon:HardDrive,label:"Host access",value:"Allowlisted",sub:"You choose what is shared"}].map(({icon:Icon,label,value,sub}) => <div key={label} className={`${panel} p-5`}><div className="mb-5 flex size-9 items-center justify-center rounded-xl bg-cyan-300/[0.08] text-cyan-300"><Icon size={18}/></div><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-semibold text-white">{value}</div><div className="mt-1 text-[11px] text-slate-600">{sub}</div></div>)}
+                {[{icon:Bot,label:"Local assistant",value:"Qwen3.5",sub:"Runs on your machine"},{icon:Terminal,label:"Execution",value:"Sandboxed",sub:"Bash · Python · Node"},{icon:HardDrive,label:"Host access",value:"Mounted",sub:"One selected folder at /host"}].map(({icon:Icon,label,value,sub}) => <div key={label} className={`${panel} p-5`}><div className="mb-5 flex size-9 items-center justify-center rounded-xl bg-cyan-300/[0.08] text-cyan-300"><Icon size={18}/></div><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-semibold text-white">{value}</div><div className="mt-1 text-[11px] text-slate-600">{sub}</div></div>)}
               </div>
               <div className="mt-5 grid gap-4 lg:grid-cols-[1.3fr_.7fr]">
                 <button onClick={() => setPage("Agent")} className={`${panel} group p-6 text-left transition hover:border-cyan-300/25`}><div className="mb-8 flex items-center justify-between"><div className="rounded-xl bg-cyan-300/10 p-3 text-cyan-300"><Bot size={22}/></div><ArrowUpRight size={18} className="text-slate-600 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-cyan-300"/></div><h2 className="text-lg font-semibold text-white">Start a conversation</h2><p className="mt-2 max-w-md text-sm leading-6 text-slate-500">Ask questions, plan a task, or get help writing a command for your local environment.</p></button>
-                <button onClick={() => setPage("Terminal")} className={`${panel} group p-6 text-left transition hover:border-cyan-300/25`}><div className="mb-8 flex items-center justify-between"><div className="rounded-xl bg-blue-400/10 p-3 text-blue-300"><Terminal size={22}/></div><ArrowUpRight size={18} className="text-slate-600 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-cyan-300"/></div><h2 className="text-lg font-semibold text-white">Open terminal</h2><p className="mt-2 text-sm leading-6 text-slate-500">Use Bash in the container workspace without granting it direct access to your PC.</p></button>
+                <button onClick={() => setPage("Terminal")} className={`${panel} group p-6 text-left transition hover:border-cyan-300/25`}><div className="mb-8 flex items-center justify-between"><div className="rounded-xl bg-blue-400/10 p-3 text-blue-300"><Terminal size={22}/></div><ArrowUpRight size={18} className="text-slate-600 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-cyan-300"/></div><h2 className="text-lg font-semibold text-white">Open terminal</h2><p className="mt-2 text-sm leading-6 text-slate-500">Use Bash inside the container. Your selected host folder is available at /host.</p></button>
               </div>
             </>}
 
@@ -172,19 +172,19 @@ export default function App() {
                 {busy && <div className="text-xs text-cyan-300">Craddle is thinking…</div>}
               </div>
               <div className="flex gap-2"><input className={field} value={message} onChange={e => setMessage(e.target.value)} onKeyDown={e => e.key === "Enter" && chat()} placeholder="Ask Craddle anything…"/><button className={primary} onClick={chat} disabled={busy || !token || !message.trim()}><Send size={16}/><span className="hidden sm:inline">Send</span></button></div>
-              <p className="mt-3 text-[11px] text-slate-600">Chat uses the model’s native chat template. It does not execute commands or access files.</p>
+              <p className="mt-3 text-[11px] text-slate-600">Craddle can inspect /workspace and the mounted /host folder. Terminal commands run inside the container.</p>
             </div>}
 
-            {page === "Terminal" && <div className={panel + " p-5 sm:p-6"}><SectionTitle icon={Terminal} title="Sandbox terminal" detail="Commands run inside the isolated /workspace container."/><TerminalOutput>{terminal}</TerminalOutput><div className="mt-3 flex gap-2"><input className={field + " font-mono"} value={command} onChange={e => setCommand(e.target.value)} onKeyDown={e => e.key === "Enter" && run()} placeholder="Enter a Bash command…"/><button className={primary} onClick={run} disabled={busy || !token || !command.trim()}><Play size={16}/><span className="hidden sm:inline">Run</span></button></div><div className="mt-3 flex items-center gap-2 text-[11px] text-slate-600"><Activity size={13}/> Timeout 30s <span>·</span> Working directory /workspace <span>·</span> Container only</div></div>}
+            {page === "Terminal" && <div className={panel + " p-5 sm:p-6"}><SectionTitle icon={Terminal} title="Sandbox terminal" detail="Commands run inside the isolated container. The host folder is mounted at /host."/><TerminalOutput>{terminal}</TerminalOutput><div className="mt-3 flex gap-2"><input className={field + " font-mono"} value={command} onChange={e => setCommand(e.target.value)} onKeyDown={e => e.key === "Enter" && run()} placeholder="Enter a Bash command…"/><button className={primary} onClick={run} disabled={busy || !token || !command.trim()}><Play size={16}/><span className="hidden sm:inline">Run</span></button></div><div className="mt-3 flex items-center gap-2 text-[11px] text-slate-600"><Activity size={13}/> Timeout 30s <span>·</span> Working directory /workspace <span>·</span> Container only</div></div>}
 
-            {page === "Files" && <div className={panel + " p-5 sm:p-6"}><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><SectionTitle icon={FolderOpen} title="Host file browser" detail="Only configured allowlisted folders are visible."/><button className={secondary} onClick={loadRoots} disabled={!token || busy}><RefreshCw size={14}/> Connect</button></div>
+            {page === "Files" && <div className={panel + " p-5 sm:p-6"}><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><SectionTitle icon={FolderOpen} title="Mounted folder browser" detail="Browse the host folder mounted at /host."/><button className={secondary} onClick={loadRoots} disabled={!token || busy}><RefreshCw size={14}/> Connect</button></div>
               {roots.length > 0 && <div className="mb-4 flex flex-wrap gap-2">{roots.map(root => <button key={root} onClick={() => browse(root)} className={secondary}><HardDrive size={13}/>{root}</button>)}</div>}
-              <div className="mb-3 flex items-center gap-2 rounded-xl border border-white/[0.06] bg-[#0a111b] px-3 py-2 text-xs text-slate-400"><Folder size={14} className="shrink-0 text-cyan-300"/><span className="min-w-0 truncate">{currentPath || "Choose an allowed directory"}</span></div>
+              <div className="mb-3 flex items-center gap-2 rounded-xl border border-white/[0.06] bg-[#0a111b] px-3 py-2 text-xs text-slate-400"><Folder size={14} className="shrink-0 text-cyan-300"/><span className="min-w-0 truncate">{currentPath || "Choose a mounted directory"}</span></div>
               <div className="grid gap-4 lg:grid-cols-[.8fr_1.2fr]">
                 <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#0a111b]">
                   <div className="border-b border-white/[0.06] px-4 py-3 text-[10px] font-bold tracking-widest text-slate-500">DIRECTORY CONTENTS</div>
                   <div className="max-h-[420px] overflow-auto p-2">
-                    {entries.length === 0 && <div className="p-5 text-xs text-slate-600">No items to display. Connect to an allowed folder.</div>}
+                    {entries.length === 0 && <div className="p-5 text-xs text-slate-600">No items to display. No items to display. Check the mounted folder.</div>}
                     {entries.map(item => <button key={item.path} onClick={() => item.kind === "directory" ? browse(item.path) : openFile(item.path)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition ${selectedPath === item.path ? "bg-cyan-300/10 text-cyan-200" : "text-slate-400 hover:bg-white/[0.04] hover:text-white"}`}>{item.kind === "directory" ? <Folder size={15} className="text-cyan-300"/> : <File size={15} className="text-slate-500"/>}<span className="min-w-0 flex-1 truncate">{item.name}</span>{item.kind === "directory" && <ChevronRight size={13}/>}</button>)}
                   </div>
                   {currentPath && <div className="border-t border-white/[0.06] p-2"><button className={secondary + " w-full"} onClick={() => { const parent = currentPath.replace(/\/$/, "").split("/").slice(0, -1).join("/") || "/"; if (roots.includes(parent) || roots.some(root => parent.startsWith(root + "/"))) browse(parent); else setNotice("Parent is outside the selected allowed root."); }}><ChevronRight size={13} className="rotate-180"/> Parent directory</button></div>}
@@ -196,10 +196,10 @@ export default function App() {
                 </div>
               </div>
               {notice && <div className="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.03] px-4 py-3 text-xs text-slate-400">{notice}</div>}
-              <p className="mt-4 text-[11px] leading-5 text-slate-600">For safety, Craddle does not automatically scan your home directory. Add only the folders you want to share to NEXUS_HOST_ALLOWED_DIRS.</p>
+              <p className="mt-4 text-[11px] leading-5 text-slate-600">Only the folder configured in HOST_FILES_DIR is mounted. Set it to a dedicated working folder for safer access.</p>
             </div>}
 
-            {page === "Security" && <div className={panel + " p-5 sm:p-6"}><SectionTitle icon={ShieldCheck} title="Security boundaries" detail="Local-first access with explicit permissions."/><div className="grid gap-3 sm:grid-cols-2">{[{title:"Isolated execution",desc:"Bash, Python and Node run inside a restricted container.",icon:Terminal},{title:"No Docker socket",desc:"The model cannot control the Docker daemon.",icon:LockKeyhole},{title:"Allowlisted host files",desc:"Only directories you configure are exposed to file operations.",icon:Folder},{title:"Visible writes",desc:"Saving a host file requires an explicit confirmation.",icon:Check}].map(({title,desc,icon:Icon})=><div key={title} className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-4"><Icon size={17} className="mb-3 text-cyan-300"/><div className="text-sm font-semibold text-slate-200">{title}</div><p className="mt-1 text-xs leading-5 text-slate-500">{desc}</p></div>)}</div></div>}
+            {page === "Security" && <div className={panel + " p-5 sm:p-6"}><SectionTitle icon={ShieldCheck} title="Security boundaries" detail="Local-first access with explicit permissions."/><div className="grid gap-3 sm:grid-cols-2">{[{title:"Isolated execution",desc:"Bash, Python and Node run inside a restricted container.",icon:Terminal},{title:"No Docker socket",desc:"The model cannot control the Docker daemon.",icon:LockKeyhole},{title:"Mounted host files",desc:"Only the folder you bind-mount at /host is exposed to file operations.",icon:Folder},{title:"Visible writes",desc:"Saving a host file requires an explicit confirmation.",icon:Check}].map(({title,desc,icon:Icon})=><div key={title} className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-4"><Icon size={17} className="mb-3 text-cyan-300"/><div className="text-sm font-semibold text-slate-200">{title}</div><p className="mt-1 text-xs leading-5 text-slate-500">{desc}</p></div>)}</div></div>}
             <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-700"><span>CRADDLE · LOCAL INTELLIGENCE</span><span>Private by default <span className="px-1">·</span> You stay in control</span></footer>
           </div>
         </main>
