@@ -29,7 +29,7 @@ export default function App() {
   const [token, setToken] = useState("");
   const [page, setPage] = useState("Overview");
   const [message, setMessage] = useState("");
-  const [reply, setReply] = useState("Your local workspace is standing by. Connect your API token and start with a question or a task.");
+  const [messages, setMessages] = useState([]);
   const [command, setCommand] = useState("whoami && pwd && ls -la");
   const [terminal, setTerminal] = useState("Waiting for your first command…");
   const [busy, setBusy] = useState(false);
@@ -48,10 +48,23 @@ export default function App() {
     return data;
   }
   async function chat() {
-    if (!message.trim() || !token || busy) return;
+    const text = message.trim();
+    if (!text || !token || busy) return;
+    const nextMessages = [...messages, { role: "user", content: text }];
+    setMessages(nextMessages);
+    setMessage("");
     setBusy(true);
-    try { const data = await request("/api/chat", { method: "POST", body: JSON.stringify({ message }) }); setReply(data.reply || "No response"); setMessage(""); }
-    catch (error) { setReply(error.message); } finally { setBusy(false); }
+    try {
+      const data = await request("/api/chat", {
+        method: "POST",
+        body: JSON.stringify({ messages: nextMessages }),
+      });
+      setMessages([...nextMessages, { role: "assistant", content: data.reply || "The model returned an empty response." }]);
+    } catch (error) {
+      setMessages([...nextMessages, { role: "assistant", content: error.message }]);
+    } finally {
+      setBusy(false);
+    }
   }
   async function run() {
     if (!command.trim() || !token || busy) return;
@@ -146,7 +159,21 @@ export default function App() {
               </div>
             </>}
 
-            {page === "Agent" && <div className={`${panel} p-5 sm:p-6`}><SectionTitle icon={Bot} title="Craddle assistant" detail="Local model responses. No commands are executed from chat."/><div className="mb-4 flex gap-3"><div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-cyan-300/10 text-cyan-300"><Sparkles size={16}/></div><div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-white/[0.06] bg-white/[0.025] p-4 text-sm leading-7 text-slate-300">{reply}</div></div><div className="flex gap-2"><input className={field} value={message} onChange={e => setMessage(e.target.value)} onKeyDown={e => e.key === "Enter" && chat()} placeholder="Ask Craddle anything…"/><button className={primary} onClick={chat} disabled={busy || !token || !message.trim()}><Send size={16}/><span className="hidden sm:inline">Send</span></button></div><p className="mt-3 text-[11px] text-slate-600">Responses may be generated locally when the model server is running.</p></div>}
+            {page === "Agent" && <div className={`${panel} p-5 sm:p-6`}>
+              <SectionTitle icon={Bot} title="Craddle assistant" detail="Chat with your local model. Earlier turns stay in this conversation."/>
+              <div className="mb-4 max-h-[520px] min-h-40 space-y-4 overflow-y-auto rounded-xl border border-white/[0.06] bg-[#0a111b] p-4">
+                {messages.length === 0 && <div className="flex gap-3 text-sm leading-7 text-slate-400"><Sparkles size={17} className="mt-1 shrink-0 text-cyan-300"/><p>Hi, I’m Craddle. Ask me a question or tell me what you’re trying to do.</p></div>}
+                {messages.map((item, index) => <div key={index} className={item.role === "user" ? "flex justify-end" : "flex justify-start"}>
+                  <div className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-7 ${item.role === "user" ? "rounded-tr-sm bg-cyan-300/10 text-cyan-50" : "rounded-tl-sm border border-white/[0.06] bg-white/[0.035] text-slate-300"}`}>
+                    <div className="mb-1 text-[10px] font-bold tracking-wider text-slate-500">{item.role === "user" ? "YOU" : "CRADDLE"}</div>
+                    {item.content}
+                  </div>
+                </div>)}
+                {busy && <div className="text-xs text-cyan-300">Craddle is thinking…</div>}
+              </div>
+              <div className="flex gap-2"><input className={field} value={message} onChange={e => setMessage(e.target.value)} onKeyDown={e => e.key === "Enter" && chat()} placeholder="Ask Craddle anything…"/><button className={primary} onClick={chat} disabled={busy || !token || !message.trim()}><Send size={16}/><span className="hidden sm:inline">Send</span></button></div>
+              <p className="mt-3 text-[11px] text-slate-600">Chat uses the model’s native chat template. It does not execute commands or access files.</p>
+            </div>}
 
             {page === "Terminal" && <div className={panel + " p-5 sm:p-6"}><SectionTitle icon={Terminal} title="Sandbox terminal" detail="Commands run inside the isolated /workspace container."/><TerminalOutput>{terminal}</TerminalOutput><div className="mt-3 flex gap-2"><input className={field + " font-mono"} value={command} onChange={e => setCommand(e.target.value)} onKeyDown={e => e.key === "Enter" && run()} placeholder="Enter a Bash command…"/><button className={primary} onClick={run} disabled={busy || !token || !command.trim()}><Play size={16}/><span className="hidden sm:inline">Run</span></button></div><div className="mt-3 flex items-center gap-2 text-[11px] text-slate-600"><Activity size={13}/> Timeout 30s <span>·</span> Working directory /workspace <span>·</span> Container only</div></div>}
 
