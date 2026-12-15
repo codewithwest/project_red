@@ -38,7 +38,7 @@ def auth(value: str | None) -> None:
 async def host_call(payload: dict) -> dict:
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(HOST_SOCKET), timeout=2)
-        writer.write((json.dumps(payload) + "\\n").encode())
+        writer.write((json.dumps(payload) + "\n").encode())
         await writer.drain()
         line = await asyncio.wait_for(reader.readline(), timeout=5)
         writer.close()
@@ -75,8 +75,8 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
     auth(x_nexus_token)
     prompt = (
         "You are Craddle, a careful local assistant. You do not have tools in this "
-        "endpoint. Never claim to execute commands or change files. Give concise plans.\\n"
-        f"User: {body.message}\\nCraddle:"
+        "endpoint. Never claim to execute commands or change files. Give concise plans.\n"
+        f"User: {body.message}\nCraddle:"
     )
     async with httpx.AsyncClient(timeout=90) as client:
         try:
