@@ -68,6 +68,7 @@ services:
       - "384"
       - --reasoning
       - "off"
+      - --jinja
     volumes:
       - ./models:/models:ro
     ports:
