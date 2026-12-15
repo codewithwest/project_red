@@ -1,323 +1,182 @@
 import { useState } from "react";
 import {
-  Bot,
-  FileText,
-  Folder,
-  Play,
-  Save,
-  Send,
-  Shield,
-  Terminal,
+  Activity, ArrowUpRight, Bot, Check, ChevronRight, Command, File,
+  FileText, Folder, FolderOpen, HardDrive, Home, LockKeyhole, Play,
+  RefreshCw, Save, Send, ShieldCheck, Sparkles, Terminal, X,
 } from "lucide-react";
 
-const tabs = ["Agent", "Terminal", "Host files", "Security"];
+const nav = [
+  { name: "Overview", icon: Home },
+  { name: "Agent", icon: Bot },
+  { name: "Terminal", icon: Terminal },
+  { name: "Files", icon: Folder },
+  { name: "Security", icon: ShieldCheck },
+];
 
-const buttonStyle =
-  "inline-flex items-center justify-center gap-2 rounded-lg bg-craddle-accent px-3 py-2.5 text-sm font-medium text-white transition hover:brightness-110 disabled:cursor-wait disabled:opacity-50";
+const panel = "rounded-2xl border border-white/[0.08] bg-[#111a27]/90 shadow-[0_18px_55px_rgba(0,0,0,.18)]";
+const field = "w-full rounded-xl border border-white/10 bg-[#0a111b] px-4 py-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-cyan-400/50 focus:ring-4 focus:ring-cyan-400/10";
+const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-400 px-4 py-3 text-sm font-semibold text-[#07131b] transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-40";
+const secondary = "inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-40";
 
-const inputStyle =
-  "min-w-0 w-full rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-3 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-400 focus:ring-2 focus:ring-blue-400/20";
-
-const panelStyle =
-  "my-4 rounded-xl border border-craddle-border bg-craddle-panel p-5 shadow-lg shadow-black/10";
-
-function PanelTitle({ icon: Icon, children }) {
-  return (
-    <h2 className="mb-4 flex items-center gap-2 text-base font-semibold text-slate-100">
-      <Icon size={18} className="text-blue-300" />
-      {children}
-    </h2>
-  );
+function SectionTitle({ icon: Icon, title, detail }) {
+  return <div className="mb-5 flex items-start gap-3"><div className="rounded-xl border border-cyan-300/15 bg-cyan-300/10 p-2.5 text-cyan-300"><Icon size={18}/></div><div><h2 className="font-semibold text-white">{title}</h2>{detail && <p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p>}</div></div>;
 }
-
-function Output({ children, terminal = false }) {
-  return (
-    <pre
-      className={`my-3 min-h-16 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-950 p-4 text-sm leading-6 text-emerald-100/90 ${terminal ? "font-mono" : ""}`}
-    >
-      {children}
-    </pre>
-  );
+function TerminalOutput({ children }) {
+  return <pre className="min-h-36 overflow-auto whitespace-pre-wrap rounded-xl border border-white/[0.06] bg-[#070c13] p-4 font-mono text-xs leading-6 text-emerald-200/90">{children}</pre>;
 }
 
 export default function App() {
   const [token, setToken] = useState("");
-  const [tab, setTab] = useState("Agent");
-  const [msg, setMsg] = useState("");
-  const [reply, setReply] = useState(
-    "Craddle is ready. Enter your API token, then ask a question.",
-  );
-  const [cmd, setCmd] = useState("whoami && pwd && ls -la");
-  const [out, setOut] = useState("Sandbox terminal output will appear here.");
+  const [page, setPage] = useState("Overview");
+  const [message, setMessage] = useState("");
+  const [reply, setReply] = useState("Your local workspace is standing by. Connect your API token and start with a question or a task.");
+  const [command, setCommand] = useState("whoami && pwd && ls -la");
+  const [terminal, setTerminal] = useState("Waiting for your first command…");
   const [busy, setBusy] = useState(false);
-  const [hostPath, setHostPath] = useState("");
-  const [hostText, setHostText] = useState("");
-  const [roots, setRoots] = useState("");
+  const [roots, setRoots] = useState([]);
+  const [currentPath, setCurrentPath] = useState("");
+  const [entries, setEntries] = useState([]);
+  const [selectedPath, setSelectedPath] = useState("");
+  const [fileContent, setFileContent] = useState("");
+  const [notice, setNotice] = useState("");
 
-  const headers = {
-    "Content-Type": "application/json",
-    "X-Nexus-Token": token,
+  const headers = { "Content-Type": "application/json", "X-Nexus-Token": token };
+  async function request(path, options = {}) {
+    const response = await fetch(path, { ...options, headers: { ...headers, ...(options.headers || {}) } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || data.error || `Request failed (${response.status})`);
+    return data;
+  }
+  async function chat() {
+    if (!message.trim() || !token || busy) return;
+    setBusy(true);
+    try { const data = await request("/api/chat", { method: "POST", body: JSON.stringify({ message }) }); setReply(data.reply || "No response"); setMessage(""); }
+    catch (error) { setReply(error.message); } finally { setBusy(false); }
+  }
+  async function run() {
+    if (!command.trim() || !token || busy) return;
+    setBusy(true); setTerminal(`$ ${command}\nRunning…`);
+    try {
+      const data = await request("/api/command", { method: "POST", body: JSON.stringify({ command, cwd: "/workspace", timeout: 30 }) });
+      setTerminal(`$ ${command}\n${data.stdout || ""}${data.stderr ? `\n[stderr]\n${data.stderr}` : ""}\n[exit ${data.exit_code}]`);
+    } catch (error) { setTerminal(error.message); } finally { setBusy(false); }
+  }
+  async function loadRoots() {
+    try {
+      const data = await request("/api/host/roots");
+      setRoots(data.roots || []);
+      if (!currentPath && data.roots?.length) await browse(data.roots[0]);
+      setNotice("Allowed locations loaded.");
+    } catch (error) { setNotice(error.message); }
+  }
+  async function browse(path) {
+    setBusy(true);
+    try { const data = await request("/api/host/list", { method: "POST", body: JSON.stringify({ path }) }); setCurrentPath(data.path); setEntries(data.entries || []); setSelectedPath(""); setFileContent(""); setNotice(""); }
+    catch (error) { setNotice(error.message); } finally { setBusy(false); }
+  }
+  async function openFile(path) {
+    setBusy(true);
+    try { const data = await request("/api/host/read", { method: "POST", body: JSON.stringify({ path }) }); setSelectedPath(path); setFileContent(data.content || ""); setNotice(`Opened ${path}`); }
+    catch (error) { setNotice(error.message); } finally { setBusy(false); }
+  }
+  async function saveFile() {
+    if (!selectedPath || busy) return;
+    if (!window.confirm(`Save changes to ${selectedPath}?`)) return;
+    setBusy(true);
+    try { await request("/api/host/write", { method: "POST", body: JSON.stringify({ path: selectedPath, content: fileContent }) }); setNotice("File saved successfully."); }
+    catch (error) { setNotice(error.message); } finally { setBusy(false); }
+  }
+
+  const titles = {
+    Overview: ["Good to see you.", "Your private AI workspace, running on your machine."],
+    Agent: ["Talk to Craddle.", "A local assistant for thinking, planning and getting work done."],
+    Terminal: ["Your command space.", "Run commands in an isolated Linux workspace."],
+    Files: ["Your files, on your terms.", "Browse only the host directories you explicitly allow."],
+    Security: ["Control stays with you.", "A clear boundary between your PC and the sandbox."],
   };
 
-  async function chat() {
-    if (!msg.trim() || !token) return;
-
-    setBusy(true);
-    try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ message: msg }),
-      });
-      const data = await response.json();
-      setReply(data.reply || data.detail || "No response");
-      setMsg("");
-    } catch (error) {
-      setReply(String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function run() {
-    if (!cmd.trim() || !token) return;
-
-    setBusy(true);
-    setOut(`$ ${cmd}\nRunning...`);
-    try {
-      const response = await fetch("/api/command", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          command: cmd,
-          cwd: "/workspace",
-          timeout: 30,
-        }),
-      });
-      const data = await response.json();
-      setOut(
-        `$ ${cmd}\n${data.stdout || ""}` +
-          (data.stderr ? `\n[stderr]\n${data.stderr}` : "") +
-          `\n[exit ${data.exit_code}]`,
-      );
-    } catch (error) {
-      setOut(String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function hostRoots() {
-    try {
-      const response = await fetch("/api/host/roots", { headers });
-      const data = await response.json();
-      setRoots(data.roots?.join("\n") || JSON.stringify(data));
-    } catch (error) {
-      setRoots(String(error));
-    }
-  }
-
-  async function readHost() {
-    if (!hostPath.trim()) return;
-
-    setBusy(true);
-    try {
-      const response = await fetch("/api/host/read", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ path: hostPath }),
-      });
-      const data = await response.json();
-      setHostText(data.content || data.detail || "");
-    } catch (error) {
-      setHostText(String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function writeHost() {
-    if (!hostPath.trim()) return;
-    if (!window.confirm(`Write changes to this host file?\n${hostPath}`)) {
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const response = await fetch("/api/host/write", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ path: hostPath, content: hostText }),
-      });
-      const data = await response.json();
-      setRoots(data.ok ? `Saved: ${data.path}` : JSON.stringify(data));
-    } catch (error) {
-      setRoots(String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <div className="flex min-h-screen bg-craddle-bg text-slate-100">
-      <aside className="flex w-56 shrink-0 flex-col gap-2 border-r border-slate-800 bg-craddle-sidebar p-4 max-sm:w-36">
-        <div className="mb-7 px-2 py-2">
-          <b className="text-lg tracking-[0.2em] text-white">CRADDLE</b>
-          <p className="mt-1 text-[10px] tracking-widest text-slate-500">
-            LOCAL INTELLIGENCE
-          </p>
-        </div>
-
-        {tabs.map((item) => (
-          <button
-            key={item}
-            className={`rounded-lg px-3 py-2.5 text-left text-sm transition ${
-              tab === item
-                ? "bg-blue-500/20 text-blue-200"
-                : "text-slate-400 hover:bg-slate-800 hover:text-white"
-            }`}
-            onClick={() => setTab(item)}
-          >
-            {item}
-          </button>
-        ))}
-
-        <p className="mt-auto px-2 pt-8 text-[10px] tracking-wider text-slate-600">
-          DOCKER SANDBOX · LOCAL
-        </p>
-      </aside>
-
-      <main className="min-w-0 flex-1">
-        <header className="flex h-16 items-center justify-between border-b border-slate-800 px-8 text-sm text-slate-400 max-sm:px-4">
-          <span>{tab}</span>
-          <span className="text-emerald-400">● Local workspace</span>
-        </header>
-
-        <section className="mx-auto max-w-4xl px-7 py-12 max-sm:px-4 max-sm:py-7">
-          <p className="text-[10px] font-bold tracking-[0.22em] text-blue-300">
-            YOUR LOCAL AI WORKSPACE
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight max-sm:text-2xl">
-            {tab === "Agent" ? "What are we building today?" : tab}
-          </h1>
-          <p className="mt-2 text-sm text-craddle-muted">
-            Small local model. Isolated execution. Visible actions.
-          </p>
-
-          <div className={panelStyle}>
-            <label className="mb-2 block text-[10px] font-semibold tracking-wider text-slate-400">
-              API TOKEN
-            </label>
-            <input
-              className={inputStyle}
-              type="password"
-              value={token}
-              onChange={(event) => setToken(event.target.value)}
-              placeholder="Paste NEXUS_API_TOKEN from .env"
-            />
+    <div className="min-h-screen bg-[#080e17] text-slate-200">
+      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_70%_-15%,rgba(34,211,238,.12),transparent_42%),radial-gradient(ellipse_at_0%_70%,rgba(59,130,246,.07),transparent_35%)]"/>
+      <div className="relative mx-auto flex min-h-screen max-w-[1600px]">
+        <aside className="flex w-[248px] shrink-0 flex-col border-r border-white/[0.07] bg-[#0b121d]/90 px-4 py-6 max-lg:w-[76px] max-lg:items-center max-sm:w-[60px] max-sm:px-2">
+          <div className="mb-10 flex w-full items-center gap-3 px-2 max-lg:justify-center max-lg:px-0">
+            <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-cyan-300 text-[#07131b] shadow-lg shadow-cyan-400/20"><Command size={21}/></div>
+            <div className="max-lg:hidden"><div className="text-sm font-black tracking-[.22em] text-white">CRADDLE</div><div className="mt-1 text-[9px] font-semibold tracking-[.2em] text-slate-500">LOCAL INTELLIGENCE</div></div>
           </div>
+          <div className="mb-3 px-3 text-[9px] font-bold tracking-[.2em] text-slate-600 max-lg:hidden">WORKSPACE</div>
+          <nav className="flex w-full flex-col gap-1">
+            {nav.map(({ name, icon: Icon }) => <button key={name} onClick={() => setPage(name)} title={name} className={`flex items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition max-lg:justify-center max-lg:px-0 ${page === name ? "bg-cyan-300/[0.12] font-semibold text-cyan-200 ring-1 ring-cyan-300/10" : "text-slate-500 hover:bg-white/[0.04] hover:text-slate-200"}`}><Icon size={18}/><span className="max-lg:hidden">{name}</span>{page === name && <span className="ml-auto size-1.5 rounded-full bg-cyan-300 max-lg:hidden"/>}</button>)}
+          </nav>
+          <div className="mt-auto w-full rounded-2xl border border-white/[0.07] bg-white/[0.025] p-3 max-lg:hidden">
+            <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-300"><ShieldCheck size={14} className="text-emerald-400"/> Private by design</div>
+            <p className="text-[11px] leading-5 text-slate-500">Local model · isolated execution · explicit host access</p>
+          </div>
+        </aside>
 
-          {tab === "Agent" && (
-            <div className={panelStyle}>
-              <PanelTitle icon={Bot}>Agent conversation</PanelTitle>
-              <Output>{reply}</Output>
-              <div className="flex gap-2">
-                <input
-                  className={inputStyle}
-                  value={msg}
-                  onChange={(event) => setMsg(event.target.value)}
-                  onKeyDown={(event) => event.key === "Enter" && chat()}
-                  placeholder="Ask Craddle..."
-                />
-                <button className={buttonStyle} onClick={chat} disabled={busy}>
-                  <Send size={17} />
-                </button>
+        <main className="min-w-0 flex-1">
+          <header className="flex h-[72px] items-center justify-between border-b border-white/[0.07] px-8 max-sm:px-4">
+            <div className="flex items-center gap-2 text-xs text-slate-500"><span>Craddle</span><ChevronRight size={13}/><span className="text-slate-300">{page}</span></div>
+            <div className="flex items-center gap-2 rounded-full border border-emerald-400/15 bg-emerald-400/[0.06] px-3 py-1.5 text-[11px] font-medium text-emerald-300"><span className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]"/> Local workspace</div>
+          </header>
+
+          <div className="mx-auto max-w-6xl px-8 py-10 max-md:px-5 max-sm:px-4 max-sm:py-7">
+            <div className="mb-8">
+              <div className="mb-3 flex items-center gap-2 text-[10px] font-bold tracking-[.22em] text-cyan-300"><Sparkles size={13}/> YOUR PERSONAL COMPUTING SPACE</div>
+              <h1 className="text-3xl font-semibold tracking-tight text-white max-sm:text-2xl">{titles[page][0]}</h1>
+              <p className="mt-2 text-sm text-slate-500">{titles[page][1]}</p>
+            </div>
+
+            <div className={`${panel} mb-6 p-4`}>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex size-9 items-center justify-center rounded-xl bg-white/[0.05] text-slate-400"><LockKeyhole size={16}/></div>
+                <div className="min-w-[150px] flex-1"><div className="text-xs font-semibold text-slate-200">API connection</div><div className="mt-1 text-[11px] text-slate-500">Token stays in this browser session.</div></div>
+                <input className={`${field} max-w-sm py-2.5`} type="password" value={token} onChange={e => setToken(e.target.value)} placeholder="Paste NEXUS_API_TOKEN"/>
+                <span className={`rounded-lg px-2.5 py-2 text-[10px] font-semibold ${token ? "bg-emerald-400/10 text-emerald-300" : "bg-amber-400/10 text-amber-300"}`}>{token ? "TOKEN ENTERED" : "NOT CONNECTED"}</span>
               </div>
-              <p className="mt-3 text-xs text-slate-500">
-                Chat is advisory in this milestone; commands are not
-                autonomously executed.
-              </p>
             </div>
-          )}
 
-          {(tab === "Agent" || tab === "Terminal") && (
-            <div className={panelStyle}>
-              <PanelTitle icon={Terminal}>Docker sandbox terminal</PanelTitle>
-              <Output terminal>{out}</Output>
-              <div className="flex gap-2">
-                <input
-                  className={inputStyle}
-                  value={cmd}
-                  onChange={(event) => setCmd(event.target.value)}
-                  onKeyDown={(event) => event.key === "Enter" && run()}
-                  placeholder="Bash command..."
-                />
-                <button className={buttonStyle} onClick={run} disabled={busy}>
-                  <Play size={17} />
-                </button>
+            {page === "Overview" && <>
+              <div className="grid gap-4 md:grid-cols-3">
+                {[{icon:Bot,label:"Local assistant",value:"Qwen3.5",sub:"Runs on your machine"},{icon:Terminal,label:"Execution",value:"Sandboxed",sub:"Bash · Python · Node"},{icon:HardDrive,label:"Host access",value:"Allowlisted",sub:"You choose what is shared"}].map(({icon:Icon,label,value,sub}) => <div key={label} className={`${panel} p-5`}><div className="mb-5 flex size-9 items-center justify-center rounded-xl bg-cyan-300/[0.08] text-cyan-300"><Icon size={18}/></div><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-semibold text-white">{value}</div><div className="mt-1 text-[11px] text-slate-600">{sub}</div></div>)}
               </div>
-              <p className="mt-3 text-xs text-slate-500">
-                Commands execute as an unprivileged user inside /workspace.
-              </p>
-            </div>
-          )}
-
-          {tab === "Host files" && (
-            <div className={panelStyle}>
-              <PanelTitle icon={Folder}>Controlled host files</PanelTitle>
-              <p className="mb-4 text-sm leading-6 text-slate-400">
-                Only directories configured in the native companion are
-                accessible. Reads and writes require explicit UI actions.
-              </p>
-              <button className={buttonStyle} onClick={hostRoots}>
-                Show allowed directories
-              </button>
-              <Output>{roots || "Host companion status not checked."}</Output>
-              <div className="flex gap-2">
-                <input
-                  className={inputStyle}
-                  value={hostPath}
-                  onChange={(event) => setHostPath(event.target.value)}
-                  placeholder="/home/you/NexusShared/example.txt"
-                />
-                <button
-                  className={buttonStyle}
-                  onClick={readHost}
-                  disabled={busy}
-                >
-                  <FileText size={17} />
-                </button>
+              <div className="mt-5 grid gap-4 lg:grid-cols-[1.3fr_.7fr]">
+                <button onClick={() => setPage("Agent")} className={`${panel} group p-6 text-left transition hover:border-cyan-300/25`}><div className="mb-8 flex items-center justify-between"><div className="rounded-xl bg-cyan-300/10 p-3 text-cyan-300"><Bot size={22}/></div><ArrowUpRight size={18} className="text-slate-600 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-cyan-300"/></div><h2 className="text-lg font-semibold text-white">Start a conversation</h2><p className="mt-2 max-w-md text-sm leading-6 text-slate-500">Ask questions, plan a task, or get help writing a command for your local environment.</p></button>
+                <button onClick={() => setPage("Terminal")} className={`${panel} group p-6 text-left transition hover:border-cyan-300/25`}><div className="mb-8 flex items-center justify-between"><div className="rounded-xl bg-blue-400/10 p-3 text-blue-300"><Terminal size={22}/></div><ArrowUpRight size={18} className="text-slate-600 transition group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-cyan-300"/></div><h2 className="text-lg font-semibold text-white">Open terminal</h2><p className="mt-2 text-sm leading-6 text-slate-500">Use Bash in the container workspace without granting it direct access to your PC.</p></button>
               </div>
-              <textarea
-                className={`${inputStyle} mt-3 min-h-44 resize-y font-mono leading-6`}
-                value={hostText}
-                onChange={(event) => setHostText(event.target.value)}
-                placeholder="File contents (max 200 KB)"
-              />
-              <button
-                className={buttonStyle}
-                onClick={writeHost}
-                disabled={busy}
-              >
-                <Save size={17} />
-                Write host file
-              </button>
-            </div>
-          )}
+            </>}
 
-          {tab === "Security" && (
-            <div className={panelStyle}>
-              <PanelTitle icon={Shield}>Security boundaries</PanelTitle>
-              <p className="text-sm leading-7 text-slate-400">
-                Sandbox has no Docker socket, runs non-root, drops Linux
-                capabilities and has CPU/RAM/PID limits. Host bridge only
-                permits file operations inside configured directories; it has
-                no host shell endpoint.
-              </p>
-            </div>
-          )}
-        </section>
-      </main>
+            {page === "Agent" && <div className={`${panel} p-5 sm:p-6`}><SectionTitle icon={Bot} title="Craddle assistant" detail="Local model responses. No commands are executed from chat."/><div className="mb-4 flex gap-3"><div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-cyan-300/10 text-cyan-300"><Sparkles size={16}/></div><div className="min-w-0 flex-1 rounded-2xl rounded-tl-sm border border-white/[0.06] bg-white/[0.025] p-4 text-sm leading-7 text-slate-300">{reply}</div></div><div className="flex gap-2"><input className={field} value={message} onChange={e => setMessage(e.target.value)} onKeyDown={e => e.key === "Enter" && chat()} placeholder="Ask Craddle anything…"/><button className={primary} onClick={chat} disabled={busy || !token || !message.trim()}><Send size={16}/><span className="hidden sm:inline">Send</span></button></div><p className="mt-3 text-[11px] text-slate-600">Responses may be generated locally when the model server is running.</p></div>}
+
+            {page === "Terminal" && <div className={panel + " p-5 sm:p-6"}><SectionTitle icon={Terminal} title="Sandbox terminal" detail="Commands run inside the isolated /workspace container."/><TerminalOutput>{terminal}</TerminalOutput><div className="mt-3 flex gap-2"><input className={field + " font-mono"} value={command} onChange={e => setCommand(e.target.value)} onKeyDown={e => e.key === "Enter" && run()} placeholder="Enter a Bash command…"/><button className={primary} onClick={run} disabled={busy || !token || !command.trim()}><Play size={16}/><span className="hidden sm:inline">Run</span></button></div><div className="mt-3 flex items-center gap-2 text-[11px] text-slate-600"><Activity size={13}/> Timeout 30s <span>·</span> Working directory /workspace <span>·</span> Container only</div></div>}
+
+            {page === "Files" && <div className={panel + " p-5 sm:p-6"}><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><SectionTitle icon={FolderOpen} title="Host file browser" detail="Only configured allowlisted folders are visible."/><button className={secondary} onClick={loadRoots} disabled={!token || busy}><RefreshCw size={14}/> Connect</button></div>
+              {roots.length > 0 && <div className="mb-4 flex flex-wrap gap-2">{roots.map(root => <button key={root} onClick={() => browse(root)} className={secondary}><HardDrive size={13}/>{root}</button>)}</div>}
+              <div className="mb-3 flex items-center gap-2 rounded-xl border border-white/[0.06] bg-[#0a111b] px-3 py-2 text-xs text-slate-400"><Folder size={14} className="shrink-0 text-cyan-300"/><span className="min-w-0 truncate">{currentPath || "Choose an allowed directory"}</span></div>
+              <div className="grid gap-4 lg:grid-cols-[.8fr_1.2fr]">
+                <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#0a111b]">
+                  <div className="border-b border-white/[0.06] px-4 py-3 text-[10px] font-bold tracking-widest text-slate-500">DIRECTORY CONTENTS</div>
+                  <div className="max-h-[420px] overflow-auto p-2">
+                    {entries.length === 0 && <div className="p-5 text-xs text-slate-600">No items to display. Connect to an allowed folder.</div>}
+                    {entries.map(item => <button key={item.path} onClick={() => item.kind === "directory" ? browse(item.path) : openFile(item.path)} className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition ${selectedPath === item.path ? "bg-cyan-300/10 text-cyan-200" : "text-slate-400 hover:bg-white/[0.04] hover:text-white"}`}>{item.kind === "directory" ? <Folder size={15} className="text-cyan-300"/> : <File size={15} className="text-slate-500"/>}<span className="min-w-0 flex-1 truncate">{item.name}</span>{item.kind === "directory" && <ChevronRight size={13}/>}</button>)}
+                  </div>
+                  {currentPath && <div className="border-t border-white/[0.06] p-2"><button className={secondary + " w-full"} onClick={() => { const parent = currentPath.replace(/\/$/, "").split("/").slice(0, -1).join("/") || "/"; if (roots.includes(parent) || roots.some(root => parent.startsWith(root + "/"))) browse(parent); else setNotice("Parent is outside the selected allowed root."); }}><ChevronRight size={13} className="rotate-180"/> Parent directory</button></div>}
+                </div>
+                <div className="min-w-0">
+                  <div className="mb-2 flex items-center justify-between"><span className="text-[10px] font-bold tracking-widest text-slate-500">FILE EDITOR</span>{selectedPath && <span className="max-w-[65%] truncate text-[10px] text-slate-600">{selectedPath}</span>}</div>
+                  <textarea className={field + " min-h-[340px] resize-y font-mono text-xs leading-6"} value={fileContent} onChange={e => setFileContent(e.target.value)} placeholder="Choose a file to view or edit its contents (200 KB limit)…"/>
+                  <div className="mt-3 flex justify-end"><button className={primary} onClick={saveFile} disabled={!selectedPath || busy || !token}><Save size={15}/> Save file</button></div>
+                </div>
+              </div>
+              {notice && <div className="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.03] px-4 py-3 text-xs text-slate-400">{notice}</div>}
+              <p className="mt-4 text-[11px] leading-5 text-slate-600">For safety, Craddle does not automatically scan your home directory. Add only the folders you want to share to NEXUS_HOST_ALLOWED_DIRS.</p>
+            </div>}
+
+            {page === "Security" && <div className={panel + " p-5 sm:p-6"}><SectionTitle icon={ShieldCheck} title="Security boundaries" detail="Local-first access with explicit permissions."/><div className="grid gap-3 sm:grid-cols-2">{[{title:"Isolated execution",desc:"Bash, Python and Node run inside a restricted container.",icon:Terminal},{title:"No Docker socket",desc:"The model cannot control the Docker daemon.",icon:LockKeyhole},{title:"Allowlisted host files",desc:"Only directories you configure are exposed to file operations.",icon:Folder},{title:"Visible writes",desc:"Saving a host file requires an explicit confirmation.",icon:Check}].map(({title,desc,icon:Icon})=><div key={title} className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-4"><Icon size={17} className="mb-3 text-cyan-300"/><div className="text-sm font-semibold text-slate-200">{title}</div><p className="mt-1 text-xs leading-5 text-slate-500">{desc}</p></div>)}</div></div>}
+            <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-700"><span>CRADDLE · LOCAL INTELLIGENCE</span><span>Private by default <span className="px-1">·</span> You stay in control</span></footer>
+          </div>
+        </main>
+      </div>
     </div>
   );
 }
