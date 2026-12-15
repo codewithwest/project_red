@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import secrets
 
 import httpx
@@ -90,28 +89,6 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
         {"role": item["role"], "content": item["content"][-4000:]}
         for item in history
     ]
-    latest = history[-1]["content"].strip()
-    lowered = latest.lower()
-
-
-    # Deterministic filesystem intents run inside the sandbox against the bind mount.
-    if re.search(r"\b(pwd|current working dir(?:ectory)?|working dir(?:ectory)?|where am i)\b", lowered):
-        result = await run_sandbox("pwd", body.host_path or "/workspace", 10)
-        if result.get("exit_code") == 0:
-            return {"reply": "Current working directory (container): " + result.get("stdout", "").strip(), "model": "tool"}
-        return {"reply": result.get("stderr") or "Could not determine the working directory.", "model": "tool"}
-
-    list_intent = re.search(r"\b(list|show|display|see)\b", lowered) and re.search(r"\b(files?|folders?|directories|contents)\b", lowered)
-    if list_intent:
-        target = body.host_path or "/host"
-        listing = await sandbox_files("list", {"path": target})
-        lines = [("[DIR] " if item.get("kind") == "directory" else "[FILE] ") + item.get("name", "") for item in listing.get("entries", [])]
-        output = "\n".join(lines) if lines else "(This directory is empty.)"
-        return {"reply": "I listed the mounted host folder: " + listing.get("path", target) + "\n" + output, "model": "tool"}
-
-    if re.search(r"\b(what|which|show|list).{0,30}\b(access|folders|directories|locations|roots)\b", lowered):
-        return {"reply": "Craddle can access the container workspace at /workspace and the mounted host folder at /host.", "model": "tool"}
-
     messages = [
         {
             "role": "system",
@@ -122,43 +99,114 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                 "natural English. Do not reply in Chinese unless the user writes Chinese. "
                 "Answer only the latest request and use earlier messages only as context. "
                 "Do not repeat the conversation or invent example dialogue. "
-                "You can use Bash in the isolated sandbox. The host folder is bind-mounted at /host; inspect it only when relevant. "
-                "Do not claim to have inspected anything unless a tool result was actually provided. "
+                "You have a Bash tool. Decide yourself when to use it; do not ask the user to run commands you can run. "
+                "Use Bash iteratively: inspect, execute, read results, and continue until the task is complete. "
+                "The persistent workspace is /workspace and the user's shared folder is mounted at /host. "
+                "The tool runs inside a constrained container, not on the host OS outside the mount. "
+                "Do not claim a command succeeded unless its tool result confirms success. "
                 "For actions you cannot perform, explain the limitation honestly and offer a safe next step."
             ),
         },
         *history,
     ]
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "bash",
+                "description": (
+                    "Run a Bash command in Craddle's isolated Linux container. "
+                    "Use this to inspect files, navigate directories, search, read or edit files, "
+                    "run scripts, and complete tasks. The shared host folder is mounted at /host. "
+                    "The persistent sandbox workspace is /workspace. Choose cwd based on the task."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "command": {"type": "string", "description": "Bash command to execute"},
+                        "cwd": {"type": "string", "description": "Working directory, /workspace or a directory under /host"},
+                        "timeout": {"type": "integer", "minimum": 1, "maximum": 60}
+                    },
+                    "required": ["command"],
+                    "additionalProperties": False
+                }
+            }
+        }
+    ]
+
     async with httpx.AsyncClient(timeout=120) as client:
         try:
-            response = await client.post(
-                f"{MODEL}/v1/chat/completions",
-                json={
-                    "messages": messages,
-                    "max_tokens": 384,
-                    "temperature": 0.6,
-                    "top_p": 0.95,
-                    "stream": False,
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
-            choices = payload.get("choices") or []
-            if not choices:
-                raise HTTPException(status_code=502, detail="The local model returned no chat choices")
-            reply = (choices[0].get("message") or {}).get("content") or ""
-            if isinstance(reply, list):
-                reply = "".join(
-                    part.get("text", "") for part in reply if isinstance(part, dict)
+            for step in range(5):
+                response = await client.post(
+                    f"{MODEL}/v1/chat/completions",
+                    json={
+                        "messages": messages,
+                        "tools": tools,
+                        "tool_choice": "auto",
+                        "max_tokens": 384,
+                        "temperature": 0.2,
+                        "top_p": 0.9,
+                        "stream": False,
+                    },
                 )
-            reply = str(reply).strip()
-            if not reply:
-                raise HTTPException(status_code=502, detail="The local model returned an empty reply")
-            return {"reply": reply, "model": "local"}
+                response.raise_for_status()
+                payload = response.json()
+                choices = payload.get("choices") or []
+                if not choices:
+                    raise HTTPException(status_code=502, detail="The local model returned no chat choices")
+                assistant_message = choices[0].get("message") or {}
+                tool_calls = assistant_message.get("tool_calls") or []
+
+                if not tool_calls:
+                    reply = assistant_message.get("content") or ""
+                    if isinstance(reply, list):
+                        reply = "".join(
+                            part.get("text", "") for part in reply if isinstance(part, dict)
+                        )
+                    reply = str(reply).strip()
+                    if not reply:
+                        raise HTTPException(status_code=502, detail="The local model returned an empty reply")
+                    return {"reply": reply, "model": "local", "tool_steps": step}
+
+                # Keep the model's tool-call message intact so the chat template can
+                # associate each result with the correct call ID on the next turn.
+                messages.append(assistant_message)
+                for call in tool_calls:
+                    function = call.get("function") or {}
+                    if function.get("name") != "bash":
+                        result = {"error": "Unsupported tool"}
+                    else:
+                        try:
+                            arguments = json.loads(function.get("arguments") or "{}")
+                            command_text = arguments.get("command")
+                            cwd = arguments.get("cwd") or "/workspace"
+                            timeout = int(arguments.get("timeout", 30))
+                            if not isinstance(command_text, str) or not command_text.strip():
+                                raise ValueError("command must be a non-empty string")
+                            if len(command_text) > 2000:
+                                raise ValueError("command exceeds 2000 characters")
+                            if not 1 <= timeout <= 60:
+                                raise ValueError("timeout must be between 1 and 60 seconds")
+                            result = await run_sandbox(command_text, cwd, timeout)
+                        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                            result = {"error": f"Invalid tool arguments: {exc}"}
+                        except HTTPException as exc:
+                            result = {"error": exc.detail}
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call.get("id", ""),
+                        "content": json.dumps(result, ensure_ascii=False)[:12000],
+                    })
+
+            return {
+                "reply": "I reached the maximum of 5 command steps for this request. Please ask me to continue.",
+                "model": "local",
+                "tool_steps": 5,
+            }
         except httpx.HTTPError as exc:
             raise HTTPException(
                 status_code=503,
-                detail=f"Local model unavailable. Start/check it with: docker compose --profile ai up -d llm ({exc})",
+                detail=f"Local model or sandbox unavailable. Check Docker services ({exc})",
             ) from exc
 
 
