@@ -86,7 +86,7 @@ def main() -> None:
         with connection:
             try:
                 data = b""
-                while not data.endswith(b"\\n") and len(data) < MAX_BYTES + 4096:
+                while not data.endswith(b"\n") and len(data) < MAX_BYTES + 4096:
                     chunk = connection.recv(4096)
                     if not chunk:
                         break
@@ -94,7 +94,7 @@ def main() -> None:
                 result = dispatch(json.loads(data.decode()))
             except Exception as exc:
                 result = {"error": str(exc)}
-            connection.sendall((json.dumps(result) + "\\n").encode())
+            connection.sendall((json.dumps(result) + "\n").encode())
 
 
 if __name__ == "__main__":
