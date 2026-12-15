@@ -1,0 +1,52 @@
+services:
+  api:
+    build: ./backend
+    environment:
+      SANDBOX_URL: http://sandbox:8090
+      MODEL_URL: http://llm:8080
+      NEXUS_API_TOKEN: ${NEXUS_API_TOKEN:?Set NEXUS_API_TOKEN in .env}
+      NEXUS_HOST_SOCKET: /run/nexus-host/host.sock
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["./runtime/host-socket:/run/nexus-host"]
+    depends_on: [sandbox]
+    mem_limit: 512m
+    restart: unless-stopped
+    networks: [nexus]
+  ui:
+    build: ./frontend
+    ports: ["127.0.0.1:5173:80"]
+    depends_on: [api]
+    mem_limit: 128m
+    restart: unless-stopped
+    networks: [nexus]
+  sandbox:
+    build: ./sandbox
+    expose: ["8090"]
+    volumes: ["nexus_workspace:/workspace"]
+    mem_limit: 1200m
+    cpus: 1.5
+    pids_limit: 128
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+      - /run:size=16m
+      - /home/nexus:size=128m,uid=10001,gid=10001
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+    networks: [nexus]
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    profiles: ["ai"]
+    command: ["--model","/models/model.gguf","--host","0.0.0.0","--port","8080","--ctx-size","2048","--threads","4","--n-predict","256"]
+    volumes: ["./models:/models:ro"]
+    ports: ["127.0.0.1:8081:8080"]
+    mem_limit: 1800m
+    cpus: 3
+    restart: unless-stopped
+    networks: [nexus]
+networks:
+  nexus:
+    driver: bridge
+volumes:
+  nexus_workspace:
