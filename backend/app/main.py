@@ -99,12 +99,15 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                 "natural English. Do not reply in Chinese unless the user writes Chinese. "
                 "Answer only the latest request and use earlier messages only as context. "
                 "Do not repeat the conversation or invent example dialogue. "
-                "You have a Bash tool. Decide yourself when to use it; do not ask the user to run commands you can run. "
+                "You have an executable Bash tool. You MUST use it for any request that requires inspecting, creating, editing, moving, deleting, listing, or searching files, or running a command. "
+                "Never tell the user to run a command that you can run with Bash. Never claim you cannot access files or write files without first attempting the Bash tool. "
+                "When the user asks to create a file in their shared/local folder, use Bash with cwd set to /host or the relevant directory under /host, and write the requested file there. "
+                "First inspect the available paths with Bash if the exact target is unclear; then perform the requested operation and verify it with a follow-up command. "
                 "Use Bash iteratively: inspect, execute, read results, and continue until the task is complete. "
                 "The persistent workspace is /workspace and the user's shared folder is mounted at /host. "
                 "The tool runs inside a constrained container, not on the host OS outside the mount. "
                 "Do not claim a command succeeded unless its tool result confirms success. "
-                "For actions you cannot perform, explain the limitation honestly and offer a safe next step."
+                "If /host is unavailable or a command fails, report the actual error and offer a safe next step; do not invent a limitation."
             ),
         },
         *history,
