@@ -57,7 +57,7 @@ export default function App() {
     try {
       const data = await request("/api/chat", {
         method: "POST",
-        body: JSON.stringify({ messages: nextMessages }),
+        body: JSON.stringify({ messages: nextMessages, host_path: currentPath || null }),
       });
       setMessages([...nextMessages, { role: "assistant", content: data.reply || "The model returned an empty response." }]);
     } catch (error) {
