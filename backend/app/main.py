@@ -153,7 +153,7 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                     json={
                         "messages": messages,
                         "tools": tools,
-                        "tool_choice": "required" if step == 0 else "auto",
+                        "tool_choice": "required" if step <= 1 else "auto",
                         "max_tokens": 384,
                         "temperature": 0.2,
                         "top_p": 0.9,
