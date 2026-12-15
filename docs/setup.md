@@ -24,13 +24,10 @@ Check the model server with `curl http://localhost:8081/health`. The Compose pro
 
 ## Controlled host file access
 
-The host companion runs natively on Linux. Create a dedicated shared folder and start the companion:
+The mounted host folder runs natively on Linux. Create a dedicated shared folder and start the companion:
 
 ```bash
 mkdir -p "$HOME/NexusShared" runtime/host-socket
-export NEXUS_HOST_ALLOWED_DIRS="$HOME/NexusShared"
-export NEXUS_HOST_SOCKET="$PWD/runtime/host-socket/host.sock"
-python3 host-bridge/host_bridge.py
 ```
 
 Craddle's **Files** view lists directories and files inside configured roots, allows you to open files up to 200 KB, and asks before writing changes. Directories are never added automatically.
@@ -38,10 +35,21 @@ Craddle's **Files** view lists directories and files inside configured roots, al
 If you explicitly want to browse your whole home directory, set the allowlist to it before starting the bridge:
 
 ```bash
-export NEXUS_HOST_ALLOWED_DIRS="$HOME"
-python3 host-bridge/host_bridge.py
 ```
 
 This exposes your home directory to Craddle's host-file API, so the safer default is a dedicated folder or selected subdirectories (for example, `$HOME/Documents:$HOME/Projects`). The bridge still does not provide host shell execution, desktop control, Docker access, or access outside configured roots.
 
 Do not mount `/var/run/docker.sock`, expose API ports to the LAN, or make the host socket world-writable.
+
+
+## Mount a host folder into the sandbox
+
+Set these values in `.env` before starting Compose:
+
+```bash
+HOST_FILES_DIR=/home/YOUR_USER/Documents/Craddle
+HOST_UID=1000
+HOST_GID=1000
+```
+
+Use your actual numeric IDs from `id -u` and `id -g`. The folder is mounted read-write at `/host` inside the sandbox. Keep this folder narrow: anything in it is visible to Bash running in the sandbox. Never mount your entire home directory unless you intentionally want to expose all of it.
