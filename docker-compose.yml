@@ -32,7 +32,7 @@ services:
       - "8090"
     volumes:
       - nexus_workspace:/workspace
-      - ${HOST_FILES_DIR:-.}:/workspace/host:rw
+      - ${HOST_FILES_DIR:-.}:/host:rw
     mem_limit: 1200m
     cpus: 1.5
     pids_limit: 128
