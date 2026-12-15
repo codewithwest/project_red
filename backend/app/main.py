@@ -61,7 +61,10 @@ async def run_sandbox(command_text: str, cwd: str = "/workspace", timeout: int =
 async def sandbox_files(operation: str, payload: dict) -> dict:
     async with httpx.AsyncClient(timeout=20) as client:
         try:
-            response = await client.post(f"{SANDBOX}/files/{operation}", json=payload)
+            if operation == "roots":
+                response = await client.get(f"{SANDBOX}/files/roots")
+            else:
+                response = await client.post(f"{SANDBOX}/files/{operation}", json=payload)
             response.raise_for_status()
             return response.json()
         except httpx.HTTPError as exc:
