@@ -101,21 +101,17 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                 "as the user's latest message; when the user writes English, reply in "
                 "natural English. Do not reply in Chinese unless the user writes Chinese. "
                 "Answer only the latest request and use earlier messages only as context. "
-                "Do not repeat the conversation or invent example dialogue. "
-                "You have an executable Bash tool. You MUST use it for any request that requires inspecting, creating, editing, moving, deleting, listing, or searching files, or running a command. "
-                "Never tell the user to run a command that you can run with Bash. Never claim you cannot access files or write files without first attempting the Bash tool. "
-                "When the user asks to create a file in their shared/local folder, use Bash with cwd set to /host or the relevant directory under /host, and write the requested file there. "
-                "First inspect the available paths with Bash if the exact target is unclear; then perform the requested operation and verify it with a follow-up command. "
-                "Use Bash iteratively: inspect, execute, read results, and continue until the task is complete. "
+                "Be brief, natural, and direct. Use no emojis unless the user uses them first. "
+                "Do not repeat the conversation, add canned disclaimers, mention model identity, or invent example dialogue. "
+                "You have an executable Bash tool. Use it whenever the user asks you to inspect, create, edit, move, delete, list, search, or run something on the computer. "
+                "For ordinary conversation such as greetings or general questions, answer normally without using Bash. "
+                "Never merely explain commands for a task you can execute. Never claim a file or command action succeeded unless Bash confirms it. "
+                "When the user asks to create a file in their shared/local folder, use Bash with cwd set to /host or the relevant directory under /host. "
                 "The persistent workspace is /workspace and the user's shared folder is mounted at /host. "
-                "The tool runs inside a constrained container, not on the host OS outside the mount. "
-                "Every user turn must begin by invoking Bash. If the request needs no computer access, use the harmless command `:` and then answer normally. "
-                "For file operations, inspect or perform the requested action, then verify the final state with a separate Bash command (for example, `test -f /host/name && ...` or `ls -la /host`). "
-                "Treat Bash output as the only source of truth: never invent filenames, timestamps, sizes, file contents, or success messages. "
-                "When listing a directory, report only the actual entries returned by Bash; do not list `.` or `..` unless explicitly requested. "
-                "If a command has a non-zero exit code, timed out, or returned an error, say so accurately and do not claim success. "
-                "Do not claim a command succeeded unless its tool result confirms success. "
-                "If /host is unavailable or a command fails, report the actual error and offer a safe next step; do not invent a limitation."
+                "Use Bash iteratively: inspect when needed, perform the action, then verify file operations with a separate Bash command. "
+                "Treat Bash output as the only source of truth. Never invent filenames, timestamps, sizes, file contents, directory entries, or success messages. "
+                "If a command fails or times out, report the actual error accurately. "
+                "The tool runs inside a constrained container, not on the host OS outside the mount."
             ),
         },
         *history,
@@ -153,7 +149,7 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                     json={
                         "messages": messages,
                         "tools": tools,
-                        "tool_choice": "required" if step <= 1 else "auto",
+                        "tool_choice": "auto",
                         "max_tokens": 384,
                         "temperature": 0.2,
                         "top_p": 0.9,
@@ -169,20 +165,6 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                 tool_calls = assistant_message.get("tool_calls") or []
 
                 if not tool_calls:
-                    # Small local models sometimes answer in prose even when tool_choice is
-                    # required. Never present instructions as if the requested action ran:
-                    # give the model one explicit retry to make the required Bash call.
-                    if step == 0:
-                        messages.append(assistant_message)
-                        messages.append({
-                            "role": "user",
-                            "content": (
-                                "You have not executed the task yet. Do not explain or provide "
-                                "commands for me to run. Invoke the Bash tool now to complete "
-                                "the user's latest request."
-                            ),
-                        })
-                        continue
                     reply = assistant_message.get("content") or ""
                     if isinstance(reply, list):
                         reply = "".join(
@@ -191,12 +173,7 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                     reply = str(reply).strip()
                     if not reply:
                         raise HTTPException(status_code=502, detail="The local model returned an empty reply")
-                    return {
-                        "reply": "I couldn't execute the request because the local model did not invoke Bash. " + reply,
-                        "model": "local",
-                        "tool_steps": step,
-                        "execution_error": "bash_not_called",
-                    }
+                    return {"reply": reply, "model": "local", "tool_steps": step}
 
                 # Keep the model's tool-call message intact so the chat template can
                 # associate each result with the correct call ID on the next turn.
@@ -233,10 +210,16 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
                 "model": "local",
                 "tool_steps": 5,
             }
+        except httpx.HTTPStatusError as exc:
+            detail = (exc.response.text or "").strip().replace("\\n", " ")[:1200]
+            raise HTTPException(
+                status_code=503,
+                detail=f"Local model or sandbox returned HTTP {exc.response.status_code}: {detail or exc}",
+            ) from exc
         except httpx.HTTPError as exc:
             raise HTTPException(
                 status_code=503,
-                detail=f"Local model or sandbox unavailable. Check Docker services ({exc})",
+                detail=f"Could not connect to local model or sandbox: {exc}",
             ) from exc
 
 
