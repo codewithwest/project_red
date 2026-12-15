@@ -21,8 +21,14 @@ class RunRequest(BaseModel):
     timeout: int = Field(default=30, ge=1, le=60)
 
 
+class ChatMessage(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=4000)
+
+
 class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=4000)
+    message: str | None = Field(default=None, max_length=4000)
+    messages: list[ChatMessage] = Field(default_factory=list, max_length=20)
 
 
 class HostFileRequest(BaseModel):
@@ -73,18 +79,63 @@ async def command(body: RunRequest, x_nexus_token: str | None = Header(default=N
 @app.post("/api/chat")
 async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=None)):
     auth(x_nexus_token)
-    prompt = (
-        "You are Craddle, a careful local assistant. You do not have tools in this "
-        "endpoint. Never claim to execute commands or change files. Give concise plans.\n"
-        f"User: {body.message}\nCraddle:"
-    )
-    async with httpx.AsyncClient(timeout=90) as client:
+    history = [{"role": item.role, "content": item.content} for item in body.messages]
+    if not history and body.message and body.message.strip():
+        history = [{"role": "user", "content": body.message.strip()}]
+    if not history or history[-1]["role"] != "user":
+        raise HTTPException(status_code=400, detail="The conversation must end with a user message")
+
+    # Keep the request small for low-memory local models.
+    history = history[-12:]
+    history = [
+        {"role": item["role"], "content": item["content"][-4000:]}
+        for item in history
+    ]
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are Craddle, a concise and helpful local PC assistant. "
+                "Your name is Craddle, never Nexus. Answer only the user's latest "
+                "request while using earlier messages as context. Do not repeat "
+                "the conversation or invent example dialogue. You cannot execute "
+                "commands or access files from chat; explain that limitation honestly. "
+                "When useful, give clear Bash commands the user can run."
+            ),
+        },
+        *history,
+    ]
+    async with httpx.AsyncClient(timeout=120) as client:
         try:
-            response = await client.post(f"{MODEL}/completion", json={"prompt": prompt, "n_predict": 180, "temperature": 0.2})
+            response = await client.post(
+                f"{MODEL}/v1/chat/completions",
+                json={
+                    "messages": messages,
+                    "max_tokens": 256,
+                    "temperature": 0.6,
+                    "top_p": 0.95,
+                    "stream": False,
+                },
+            )
             response.raise_for_status()
-            return {"reply": response.json().get("content", "").strip(), "model": "local"}
-        except httpx.HTTPError:
-            return {"reply": "The local model is offline. Start it with: docker compose --profile ai up -d", "model": "offline"}
+            payload = response.json()
+            choices = payload.get("choices") or []
+            if not choices:
+                raise HTTPException(status_code=502, detail="The local model returned no chat choices")
+            reply = (choices[0].get("message") or {}).get("content") or ""
+            if isinstance(reply, list):
+                reply = "".join(
+                    part.get("text", "") for part in reply if isinstance(part, dict)
+                )
+            reply = str(reply).strip()
+            if not reply:
+                raise HTTPException(status_code=502, detail="The local model returned an empty reply")
+            return {"reply": reply, "model": "local"}
+        except httpx.HTTPError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Local model unavailable. Start/check it with: docker compose --profile ai up -d llm ({exc})",
+            ) from exc
 
 
 @app.get("/api/host/roots")
