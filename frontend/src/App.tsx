@@ -146,10 +146,10 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#080e17] text-slate-200">
+    <div className="h-dvh overflow-hidden bg-[#080e17] text-slate-200">
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_70%_-15%,rgba(34,211,238,.12),transparent_42%),radial-gradient(ellipse_at_0%_70%,rgba(59,130,246,.07),transparent_35%)]"/>
-      <div className="relative mx-auto flex min-h-screen max-w-[1600px]">
-        <aside className="flex w-[248px] shrink-0 flex-col border-r border-white/[0.07] bg-[#0b121d]/90 px-4 py-6 max-lg:w-[76px] max-lg:items-center max-sm:w-[60px] max-sm:px-2">
+      <div className="relative mx-auto flex h-full min-h-0 max-w-[1600px] overflow-hidden">
+        <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-white/[0.07] bg-[#0b121d]/90 px-4 py-6 max-lg:w-[76px] max-lg:items-center max-sm:w-[60px] max-sm:px-2">
           <div className="mb-10 flex w-full items-center gap-3 px-2 max-lg:justify-center max-lg:px-0">
             <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-cyan-300 text-[#07131b] shadow-lg shadow-cyan-400/20"><Command size={21}/></div>
             <div className="max-lg:hidden"><div className="text-sm font-black tracking-[.22em] text-white">CRADDLE</div><div className="mt-1 text-[9px] font-semibold tracking-[.2em] text-slate-500">LOCAL INTELLIGENCE</div></div>
@@ -164,13 +164,13 @@ export default function App() {
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1">
-          <header className="flex h-[72px] items-center justify-between border-b border-white/[0.07] px-8 max-sm:px-4">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <header className="flex h-[72px] shrink-0 items-center justify-between border-b border-white/[0.07] px-8 max-sm:px-4">
             <div className="flex items-center gap-2 text-xs text-slate-500"><span>Craddle</span><ChevronRight size={13}/><span className="text-slate-300">{page}</span></div>
             <div className="flex items-center gap-2 rounded-full border border-emerald-400/15 bg-emerald-400/[0.06] px-3 py-1.5 text-[11px] font-medium text-emerald-300"><span className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,.8)]"/> Local workspace</div>
           </header>
 
-          <div className="mx-auto max-w-6xl px-8 py-10 max-md:px-5 max-sm:px-4 max-sm:py-7">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"><div className="mx-auto max-w-6xl px-8 py-6 max-md:px-5 max-sm:px-4 max-sm:py-5">
             <div className="mb-8">
               <div className="mb-3 flex items-center gap-2 text-[10px] font-bold tracking-[.22em] text-cyan-300"><Sparkles size={13}/> YOUR PERSONAL COMPUTING SPACE</div>
               <h1 className="text-3xl font-semibold tracking-tight text-white max-sm:text-2xl">{titles[page][0]}</h1>
@@ -240,7 +240,7 @@ export default function App() {
 
             {page === "Security" && <div className={panel + " p-5 sm:p-6"}><SectionTitle icon={ShieldCheck} title="Security boundaries" detail="Local-first access with explicit permissions."/><div className="grid gap-3 sm:grid-cols-2">{[{title:"Isolated execution",desc:"Bash, Python and Node run inside a restricted container.",icon:Terminal},{title:"No Docker socket",desc:"The model cannot control the Docker daemon.",icon:LockKeyhole},{title:"Mounted host files",desc:"Only the folder you bind-mount at /host is exposed to file operations.",icon:Folder},{title:"Visible writes",desc:"Saving a host file requires an explicit confirmation.",icon:Check}].map(({title,desc,icon:Icon})=><div key={title} className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-4"><Icon size={17} className="mb-3 text-cyan-300"/><div className="text-sm font-semibold text-slate-200">{title}</div><p className="mt-1 text-xs leading-5 text-slate-500">{desc}</p></div>)}</div></div>}
             <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-700"><span>CRADDLE · LOCAL INTELLIGENCE</span><span>Private by default <span className="px-1">·</span> You stay in control</span></footer>
-          </div>
+          </div></div>
         </main>
       </div>
     </div>
