@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import secrets
 
 import httpx
@@ -64,16 +65,23 @@ async def health():
     return {"ok": True, "service": "nexus-api"}
 
 
-@app.post("/api/command")
-async def command(body: RunRequest, x_nexus_token: str | None = Header(default=None)):
-    auth(x_nexus_token)
-    async with httpx.AsyncClient(timeout=body.timeout + 5) as client:
+async def run_sandbox(command_text: str, cwd: str = "/workspace", timeout: int = 15) -> dict:
+    async with httpx.AsyncClient(timeout=timeout + 5) as client:
         try:
-            response = await client.post(f"{SANDBOX}/run", json=body.model_dump())
+            response = await client.post(
+                f"{SANDBOX}/run",
+                json={"command": command_text, "cwd": cwd, "timeout": timeout},
+            )
             response.raise_for_status()
             return response.json()
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=502, detail=f"Sandbox unavailable: {exc}") from exc
+
+
+@app.post("/api/command")
+async def command(body: RunRequest, x_nexus_token: str | None = Header(default=None)):
+    auth(x_nexus_token)
+    return await run_sandbox(body.command, body.cwd, body.timeout)
 
 
 @app.post("/api/chat")
@@ -91,6 +99,36 @@ async def chat(body: ChatRequest, x_nexus_token: str | None = Header(default=Non
         {"role": item["role"], "content": item["content"][-4000:]}
         for item in history
     ]
+    latest = history[-1]["content"].strip()
+    lowered = latest.lower()
+
+    # Deterministic, bounded filesystem actions: these do not depend on the
+    # tiny model deciding whether it has tools, and never execute model output.
+    if re.search(r"\\b(pwd|current working directory|working directory|where am i)\\b", lowered):
+        result = await run_sandbox("pwd", "/workspace", 10)
+        if result.get("exit_code") == 0:
+            return {"reply": f"Current working directory (sandbox): {result.get('stdout', '').strip()}", "model": "tool"}
+        return {"reply": result.get("stderr") or "Could not determine the sandbox working directory.", "model": "tool"}
+
+    list_intent = re.search(r"\\b(list|show|display|see)\\b", lowered) and re.search(r"\\b(files?|folders?|directories|contents)\\b", lowered)
+    if list_intent:
+        result = await run_sandbox("pwd && ls -la", "/workspace", 15)
+        if result.get("exit_code") == 0:
+            output = result.get("stdout", "").strip() or "(This directory is empty.)"
+            return {"reply": f"I checked the sandbox workspace. Current directory: /workspace\\n\\n\`\`\`text\\n{output}\\n\`\`\`", "model": "tool"}
+        return {"reply": result.get("stderr") or "I couldn't list the sandbox workspace.", "model": "tool"}
+
+    if re.search(r"\\b(what|which|show|list).{0,30}\\b(access|folders|directories|locations|roots)\\b", lowered):
+        accessible = ["Sandbox workspace: /workspace"]
+        try:
+            host = await host_call({"op": "list_roots"})
+            accessible.extend(f"Host folder: {root}" for root in host.get("roots", []))
+            if not host.get("roots"):
+                accessible.append("No host folders are currently allowlisted.")
+        except HTTPException:
+            accessible.append("Host folders: unavailable (the host companion is not connected).")
+        return {"reply": "These are the locations currently exposed to Craddle:\\n" + "\\n".join(f"- {item}" for item in accessible), "model": "tool"}
+
     messages = [
         {
             "role": "system",
